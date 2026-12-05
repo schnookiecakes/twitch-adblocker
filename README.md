@@ -5,7 +5,7 @@ A Tampermonkey userscript that blocks Twitch stream ads (prerolls and midrolls) 
 ## Install
 
 1. Install [Tampermonkey](https://www.tampermonkey.net/). In Chrome, turn on **Allow User Scripts** for it (Extensions → Tampermonkey → Details).
-2. Open [twitch-adblocker.user.js](https://github.com/schnookiecakes/twitch-adblocker/raw/main/twitch-adblocker.user.js) and click **Install**.
+2. Install from [Greasy Fork](https://greasyfork.org/en/scripts/609267-twitch-ad-blocker), or open [twitch-adblocker.user.js](https://github.com/schnookiecakes/twitch-adblocker/raw/main/twitch-adblocker.user.js) and click **Install**.
 3. Disable any other Twitch ad-block script. Only one should run.
 
 ## How it works
