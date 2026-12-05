@@ -1,0 +1,31 @@
+# Twitch Ad Blocker
+
+A Tampermonkey userscript that blocks Twitch stream ads (prerolls and midrolls) and keeps the stream playing after ad breaks.
+
+## Install
+
+1. Install [Tampermonkey](https://www.tampermonkey.net/). In Chrome, turn on **Allow User Scripts** for it (Extensions → Tampermonkey → Details).
+2. Open [twitch-adblocker.user.js](https://github.com/schnookiecakes/twitch-adblocker/raw/main/twitch-adblocker.user.js) and click **Install**.
+3. Disable any other Twitch ad-block script. Only one should run.
+
+## How it works
+
+- During an ad break the stream switches to an ad-free source. That's usually 1080p, and 360p if no full-quality source is ad-free.
+- After the break it goes back to your normal quality on its own.
+- A small "Blocking ads" banner shows at the top-left of the player while a break is being blocked.
+- If the player stalls when a break ends, it reloads straight away instead of sitting frozen. Pauses you make yourself are left alone.
+
+## Settings
+
+Set these in the browser console on twitch.tv, then reload the page:
+
+| Setting | Effect |
+|---|---|
+| `localStorage.setItem('twitchAdSolutions_preferLowQualityBackup', 'false')` | Pause during ads instead of dropping to 360p |
+| `localStorage.setItem('twitchAdSolutions_earlyReleaseSkipReload', 'false')` | Always reload the player after a break |
+
+To undo a setting, run `localStorage.removeItem('<setting name>')`.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Includes code from TwitchAdSolutions (© TwitchAdSolutions Contributors).
