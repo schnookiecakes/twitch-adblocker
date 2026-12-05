@@ -3,8 +3,6 @@
 // @namespace    https://github.com/schnookiecakes/twitch-adblocker
 // @version      1.0.0
 // @description  Blocks Twitch stream ads (prerolls and midrolls) and keeps the stream playing after ad breaks.
-// @updateURL    https://github.com/schnookiecakes/twitch-adblocker/raw/main/twitch-adblocker.user.js
-// @downloadURL  https://github.com/schnookiecakes/twitch-adblocker/raw/main/twitch-adblocker.user.js
 // @author       Schnookiecakes
 // @license      MIT
 // @match        *://*.twitch.tv/*
