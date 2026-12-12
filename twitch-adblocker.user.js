@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Twitch Ad Blocker
 // @namespace    https://github.com/schnookiecakes/twitch-adblocker
-// @version      1.1.1
+// @version      1.2.0
 // @description  Blocks Twitch stream ads (prerolls and midrolls) and keeps the stream playing after ad breaks.
 // @author       Schnookiecakes
 // @license      MIT
@@ -99,13 +99,17 @@
             // Twitch returns GQL 'server error' for streamPlaybackAccessToken on embed when
             // requested from twitch.tv origin, wasting ~200-400ms per break as first-try.
             // Kept in case it ever succeeds on some channel/user combo.
+            // [sc] ios/android first, requested signed in (see getAccessToken): on 2026-12-12 these were the only
+            // clean backups for a signed-in viewer, and signed-out requests had the ad on every type and platform.
+            'site-IOS',//Source, platform ios
+            'site-ANDROID',//Source, platform android
+            'popout-IOS',//Source, platform ios
             'site',//Source
             // 'site' with platform ios (testing 715.0.70, release 68.5.112). AdGuard Extra requests
             // every backup token as platform "ios". First field break (2026-12-07, testing 786): clean at
             // the playing 1080p60 AVC rendition when site had ads. Not yet shown cleaner than a fresh web
             // session, so it is an extra candidate, tried on midrolls too. Remove it if field logs keep
             // showing 'Backup stream (site-IOS) also has ads' while it never wins.
-            'site-IOS',//Source, platform ios
             'channel_home_live',//Source: the channel home page's player (TTV-AB 31.0.0, 6e315555)
             'dashboard',//Source: the creator dashboard's player (TTV-AB 31.0.0)
             'popout',//Source
@@ -117,6 +121,11 @@
         ];
         scope.FallbackPlayerType = 'site';// was 'embed' — site is more reliable when all Source types end up ad-laden
         scope.ForceAccessTokenPlayerType = 'popout';
+        // [sc] Platform for the page's own stream token. Measured 2026-12-12 with the page's real headers (login,
+        // integrity, session and device IDs) on 6 channels that were serving a preroll: platform 'web' got the
+        // ad on all 6, 'ios' and 'android' were clean on all 6 with the full quality ladder (1080p60 Source down).
+        // Opt out: localStorage twitchAdSolutions_forcePlatform = 'off' (or 'android' to use that instead).
+        scope.ForceAccessTokenPlatform = 'ios';
         scope.PreferLowQualityBackup = true;// Hybrid safety net for SSAI-heavy breaks: sticky escape hatch (fires after ~8s stuck in all-stripped state) + autoplay (360p) as last-resort backup when all Source types are ad-laden. Default on; set twitchAdSolutions_preferLowQualityBackup=false to disable.
         scope.FastAutoplayFirstTry = true;// When the prior break committed autoplay-via-escape-hatch, prepend autoplay (360p) to position 0 of playerTypesToTry on the next break — autoplay wins on first probe (~340ms) instead of cycling through 4 Source types (~1.5-2s). Auto-resets when a Source-tier type wins (channel recovered), so quality returns to full automatically if Twitch ever brings back non-ad-laden Source backups. Default on as of v67.1.0 — field data (project_all_channels_csai_only_marked) confirms every observed channel exhausts Source-tier on every break. Opt-out via localStorage twitchAdSolutions_fastAutoplayFirstTry=false.
         scope.BackupSwapFirst = true;// On ad detect, immediately swap to a backup player-type m3u8 (TTV-AB-style). Avoids MediaSource mixing from strip activity — fewer loading circles in field. Cost: extra fetches on every ad break. Default on; set twitchAdSolutions_backupSwapFirst=false to disable.
@@ -3317,7 +3326,7 @@
                 noteBackupCommit(streamInfo, backupPlayerType, backupCommitReason, backupCommitHasAds, backupCommitFresh);
                 if (streamInfo.ActiveBackupPlayerType != backupPlayerType) {
                     streamInfo.ActiveBackupPlayerType = backupPlayerType;
-                    const sourceQualityTypes = ['embed', 'site', 'popout', 'channel_home_live', 'dashboard'];
+                    const sourceQualityTypes = ['embed', 'site', 'popout', 'channel_home_live', 'dashboard', 'site-IOS', 'site-ANDROID', 'popout-IOS'];// [sc] + the ios/android types
                     // Never pin 'autoplay'. PreferLowQualityBackup keeps autoplay as the LAST
                     // entry in playerTypesToTry so the iteration-end last-resort branch can
                     // commit it when all Source types are ad-laden. Pinning autoplay would
@@ -3843,7 +3852,9 @@
                 }
             }
         };
-        return gqlRequest(body, BackupTokensSignedOut === true);
+        // [sc] ios/android tokens are requested signed in: signed out, every type and platform had the ad
+        // (2026-12-12); signed in, only these two platforms came back clean.
+        return gqlRequest(body, BackupTokensSignedOut === true && platform !== 'ios' && platform !== 'android');
     }
     // Send a GQL request to Twitch via the main thread (workers can't make credentialed requests)
     function gqlRequest(body, signedOut) {
@@ -5987,29 +5998,43 @@
                     // has its headers captured but its playerType left alone. Rebuilding the
                     // Request to rewrite it would risk the body / duplex / stream semantics for a
                     // form Twitch does not currently use, so this is documented, not handled.
-                    if (ForceAccessTokenPlayerType && init && typeof init.body === 'string' && init.body.includes('PlaybackAccessToken')) {
+                    const scForcePlatform = (typeof ForceAccessTokenPlatform === 'string') ? ForceAccessTokenPlatform : '';// [sc]
+                    if ((ForceAccessTokenPlayerType || scForcePlatform) && init && typeof init.body === 'string' && init.body.includes('PlaybackAccessToken')) {
                         let replacedPlayerType = '';
+                        let replacedPlatform = '';// [sc]
                         // A body that names PlaybackAccessToken but is not JSON used to throw out of this
                         // hook and fail Twitch's own request. Fall through instead, as strip does: a null
                         // body rewrites nothing, and the request goes out unchanged. Not an early return,
                         // so the CSAI counter and anything else below still run.
                         let newBody = null;
                         try { newBody = JSON.parse(init.body); } catch {}
+                        // [sc] One rewrite for a single body or each item of a batch: the player type as before, and,
+                        // for live streams, the platform (web → ios), which is what decides whether Twitch adds the ad.
+                        const rewriteVars = (v) => {
+                            if (!v) { return; }
+                            if (ForceAccessTokenPlayerType && v.playerType && v.playerType !== ForceAccessTokenPlayerType) {
+                                replacedPlayerType = v.playerType;
+                                v.playerType = ForceAccessTokenPlayerType;
+                            }
+                            if (scForcePlatform && v.isLive === true && v.platform === 'web') {
+                                replacedPlatform = v.platform;
+                                v.platform = scForcePlatform;
+                            }
+                        };
                         if (Array.isArray(newBody)) {
                             for (let i = 0; i < newBody.length; i++) {
-                                if (newBody[i]?.variables?.playerType && newBody[i]?.variables?.playerType !== ForceAccessTokenPlayerType) {
-                                    replacedPlayerType = newBody[i].variables.playerType;
-                                    newBody[i].variables.playerType = ForceAccessTokenPlayerType;
-                                }
+                                rewriteVars(newBody[i]?.variables);
                             }
                         } else {
-                            if (newBody?.variables?.playerType && newBody?.variables?.playerType !== ForceAccessTokenPlayerType) {
-                                replacedPlayerType = newBody.variables.playerType;
-                                newBody.variables.playerType = ForceAccessTokenPlayerType;
-                            }
+                            rewriteVars(newBody?.variables);
                         }
                         if (replacedPlayerType) {
                             console.log(`[AD DEBUG] Replaced '${replacedPlayerType}' player type with '${ForceAccessTokenPlayerType}' player type`);
+                        }
+                        if (replacedPlatform) {
+                            console.log(`[AD DEBUG] [sc] Replaced '${replacedPlatform}' platform with '${scForcePlatform}' on the stream token`);
+                        }
+                        if (replacedPlayerType || replacedPlatform) {
                             init.body = JSON.stringify(newBody);
                         }
                     }
@@ -6265,6 +6290,12 @@
         if (lsPlayerType !== null) {
             ForceAccessTokenPlayerType = lsPlayerType;
         }
+        // [sc] 'off' (or '' / 'web') sends Twitch's own platform; 'ios' (default) or 'android' replaces it.
+        const lsForcePlatform = localStorage.getItem('twitchAdSolutions_forcePlatform');
+        if (lsForcePlatform !== null) {
+            const v = lsForcePlatform.trim().toLowerCase();
+            ForceAccessTokenPlatform = (v === 'ios' || v === 'android') ? v : '';
+        }
         const lsPinBackup = localStorage.getItem('twitchAdSolutions_pinBackupPlayerType');
         if (lsPinBackup !== null) {
             PinBackupPlayerType = lsPinBackup === 'true';
@@ -6378,7 +6409,7 @@
             (document.head || document.documentElement).appendChild(style);
         }
     } catch {}
-    console.log('[AD DEBUG] Config: ReloadPlayerAfterAd = ' + ReloadPlayerAfterAd + ', ForceAccessTokenPlayerType = ' + ForceAccessTokenPlayerType + ', PinBackupPlayerType = ' + PinBackupPlayerType);
+    console.log('[AD DEBUG] Config: ReloadPlayerAfterAd = ' + ReloadPlayerAfterAd + ', ForceAccessTokenPlayerType = ' + ForceAccessTokenPlayerType + ', ForceAccessTokenPlatform = ' + (ForceAccessTokenPlatform || 'off') + ', PinBackupPlayerType = ' + PinBackupPlayerType);
     hookWindowWorker();
     hookFetch();
     // Hook XHR to detect CSAI ad requests that bypass fetch
