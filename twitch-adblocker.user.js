@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Twitch Ad Blocker
 // @namespace    https://github.com/schnookiecakes/twitch-adblocker
-// @version      1.2.0
+// @version      1.2.1
 // @description  Blocks Twitch stream ads (prerolls and midrolls) and keeps the stream playing after ad breaks.
 // @author       Schnookiecakes
 // @license      MIT
@@ -6427,8 +6427,39 @@
             arguments[1] = 'https://blocked-vod-ad.invalid/';
             return realXHROpen.apply(this, arguments);
         }
+        try { this.__scGql = typeof url === 'string' ? url.includes('gql.twitch.tv') : String(url).includes('gql.twitch.tv'); } catch { this.__scGql = false; }// [sc]
         return realXHROpen.apply(this, arguments);
     }, 'open');
+    // [sc] On a full page load Twitch's bootstrap script pre-fetches the stream token (window.__vat) with an
+    // XHR-based helper, not fetch, so the fetch hook above never saw it: the first stream of every page load
+    // went out as playerType site / platform web and carried the preroll. Rewrite that request the same way.
+    const realXHRSend = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send = maskAsNative(function(body) {
+        try {
+            const scForcePlatform = (typeof ForceAccessTokenPlatform === 'string') ? ForceAccessTokenPlatform : '';
+            if (this.__scGql && typeof body === 'string' && body.includes('PlaybackAccessToken') && (ForceAccessTokenPlayerType || scForcePlatform)) {
+                const parsed = JSON.parse(body);
+                let changed = '';
+                const rewriteVars = (v) => {
+                    if (!v) { return; }
+                    if (ForceAccessTokenPlayerType && v.playerType && v.playerType !== ForceAccessTokenPlayerType) {
+                        changed += ` playerType ${v.playerType}→${ForceAccessTokenPlayerType}`;
+                        v.playerType = ForceAccessTokenPlayerType;
+                    }
+                    if (scForcePlatform && v.isLive === true && v.platform === 'web') {
+                        changed += ` platform web→${scForcePlatform}`;
+                        v.platform = scForcePlatform;
+                    }
+                };
+                if (Array.isArray(parsed)) { parsed.forEach(op => rewriteVars(op?.variables)); } else { rewriteVars(parsed?.variables); }
+                if (changed) {
+                    console.log('[AD DEBUG] [sc] Rewrote the page-load stream token request (XHR):' + changed);
+                    arguments[0] = JSON.stringify(parsed);
+                }
+            }
+        } catch {}
+        return realXHRSend.apply(this, arguments);
+    }, 'send');
     if (PlayerBufferingFix) {
         monitorPlayerBuffering();
     }
