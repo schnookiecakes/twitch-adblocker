@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Twitch Ad Blocker
 // @namespace    https://github.com/schnookiecakes/twitch-adblocker
-// @version      1.2.1
+// @version      1.2.2
 // @description  Blocks Twitch stream ads (prerolls and midrolls) and keeps the stream playing after ad breaks.
 // @author       Schnookiecakes
 // @license      MIT
@@ -6037,6 +6037,7 @@
                         if (replacedPlayerType || replacedPlatform) {
                             init.body = JSON.stringify(newBody);
                         }
+                        window.__scTokenRequestSeen = true;// [sc] a stream token request went through this hook
                     }
                 }
                 const csaiUrl = csaiAdRequestUrl(requestUrl);
@@ -6412,6 +6413,20 @@
     console.log('[AD DEBUG] Config: ReloadPlayerAfterAd = ' + ReloadPlayerAfterAd + ', ForceAccessTokenPlayerType = ' + ForceAccessTokenPlayerType + ', ForceAccessTokenPlatform = ' + (ForceAccessTokenPlatform || 'off') + ', PinBackupPlayerType = ' + PinBackupPlayerType);
     hookWindowWorker();
     hookFetch();
+    // [sc] On a full page load Twitch's bootstrap script pre-fetches the stream token into window.__vat
+    // ({contentType, id, playerType, platform, request}) and the player uses it instead of asking again.
+    // Tampermonkey can inject this script after that bootstrap has run, so the prefetch went out unhooked
+    // as site / web and carried the preroll (2026-12-12: 2 of 3 full loads, while in-page channel switches,
+    // which go through the hook, were clean). If a prefetch exists that no hook saw, drop it: the player then
+    // requests the token itself, through the hook above, rewritten to ios.
+    try {
+        const scForcePlatform = (typeof ForceAccessTokenPlatform === 'string') ? ForceAccessTokenPlatform : '';
+        const vat = window.__vat;
+        if (scForcePlatform && vat && typeof vat === 'object' && vat.contentType === 'live' && vat.platform === 'web' && !window.__scTokenRequestSeen) {
+            window.__vat = undefined;
+            console.log('[AD DEBUG] [sc] Dropped Twitch\'s page-load stream token prefetch (sent before this script loaded, as platform web) — the player will request it again as ' + scForcePlatform);
+        }
+    } catch {}
     // Hook XHR to detect CSAI ad requests that bypass fetch
     const realXHROpen = XMLHttpRequest.prototype.open;
     XMLHttpRequest.prototype.open = maskAsNative(function(method, url) {
@@ -6430,9 +6445,7 @@
         try { this.__scGql = typeof url === 'string' ? url.includes('gql.twitch.tv') : String(url).includes('gql.twitch.tv'); } catch { this.__scGql = false; }// [sc]
         return realXHROpen.apply(this, arguments);
     }, 'open');
-    // [sc] On a full page load Twitch's bootstrap script pre-fetches the stream token (window.__vat) with an
-    // XHR-based helper, not fetch, so the fetch hook above never saw it: the first stream of every page load
-    // went out as playerType site / platform web and carried the preroll. Rewrite that request the same way.
+    // [sc] Safety net: apply the same playerType / platform rewrite to a stream token request sent by XHR.
     const realXHRSend = XMLHttpRequest.prototype.send;
     XMLHttpRequest.prototype.send = maskAsNative(function(body) {
         try {
@@ -6453,9 +6466,10 @@
                 };
                 if (Array.isArray(parsed)) { parsed.forEach(op => rewriteVars(op?.variables)); } else { rewriteVars(parsed?.variables); }
                 if (changed) {
-                    console.log('[AD DEBUG] [sc] Rewrote the page-load stream token request (XHR):' + changed);
+                    console.log('[AD DEBUG] [sc] Rewrote a stream token request sent by XHR:' + changed);
                     arguments[0] = JSON.stringify(parsed);
                 }
+                window.__scTokenRequestSeen = true;
             }
         } catch {}
         return realXHRSend.apply(this, arguments);
