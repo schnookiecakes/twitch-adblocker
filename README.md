@@ -23,6 +23,7 @@ Set these in the browser console on twitch.tv, then reload the page:
 |---|---|
 | `localStorage.setItem('twitchAdSolutions_preferLowQualityBackup', 'false')` | Pause during ads instead of dropping to 360p |
 | `localStorage.setItem('twitchAdSolutions_earlyReleaseSkipReload', 'false')` | Always reload the player after a break |
+| `localStorage.setItem('twitchAdSolutions_backupTokensSignedOut', 'false')` | Request the ad-free backup streams signed in instead of signed out (signed out is the default since 1.1.0) |
 
 To undo a setting, run `localStorage.removeItem('<setting name>')`.
 
