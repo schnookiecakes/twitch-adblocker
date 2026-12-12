@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Twitch Ad Blocker
 // @namespace    https://github.com/schnookiecakes/twitch-adblocker
-// @version      1.1.0
+// @version      1.1.1
 // @description  Blocks Twitch stream ads (prerolls and midrolls) and keeps the stream playing after ad breaks.
 // @author       Schnookiecakes
 // @license      MIT
@@ -4079,6 +4079,22 @@
         }
     } catch {}
     const UserInputPauseWindowMs = 1500;
+    // [sc] Twitch's ad-break bar over the player ("<channel> is taking an ad break; stick around…", the
+    // "Ad (m:ss)" countdown and the "Ad" feedback button) stays up on Twitch's own timer even when the
+    // stream underneath is playing ad-free. Upstream left it to ad-block filter lists (68.5.122); this
+    // hides it for everyone with a stylesheet rule.
+    try {
+        const scAdBarCss = 'div:has(> [data-a-target="video-ad-label"]), div:has(> [data-a-target="video-ad-countdown"]), '
+            + '[role="button"]:has(> button[aria-label="Leave feedback for this Ad"]) { display: none !important; }';
+        const scAddAdBarStyle = () => {
+            if (document.getElementById('sc-hide-ad-bar')) { return; }
+            const st = document.createElement('style');
+            st.id = 'sc-hide-ad-bar';
+            st.textContent = scAdBarCss;
+            (document.head || document.documentElement).appendChild(st);
+        };
+        if (document.documentElement) { scAddAdBarStyle(); } else { document.addEventListener('DOMContentLoaded', scAddAdBarStyle, { once: true }); }
+    } catch {}
     // [sc] Seconds of media buffered ahead of the playhead (0 if the playhead is outside every range).
     function bufferedAheadSec(video) {
         try {
