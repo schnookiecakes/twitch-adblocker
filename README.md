@@ -11,7 +11,8 @@ A Tampermonkey userscript that blocks Twitch stream ads (prerolls and midrolls) 
 ## How it works
 
 - Your stream is requested as an iPhone (`ios`) client instead of `web`. Since Twitch's December 2026 changes, `web` streams get prerolls and midrolls while `ios` streams come back without them, at full quality.
-- If an ad break still reaches the stream, it switches to an ad-free source (usually 1080p, 360p if no full-quality source is ad-free), or blanks the ad if none is.
+- If an ad break still reaches the stream, it switches to an ad-free source (usually 1080p, 360p if no full-quality source is ad-free).
+- If Twitch puts the ad on every source, it plays the channel's own live recording until the ad is over, 15-30 seconds behind live, then returns to live without reloading the player. On channels that don't save their broadcasts, or limit them to subscribers, the ad is blanked instead.
 - After the break it goes back to your normal quality on its own.
 - A small "Blocking ads" banner shows at the top-left of the player while a break is being blocked.
 - If the player stalls when a break ends, it reloads straight away instead of sitting frozen. Pauses you make yourself are left alone.
@@ -23,6 +24,7 @@ Set these in the browser console on twitch.tv, then reload the page:
 | Setting | Effect |
 |---|---|
 | `localStorage.setItem('twitchAdSolutions_preferLowQualityBackup', 'false')` | Pause during ads instead of dropping to 360p |
+| `localStorage.setItem('twitchAdSolutions_liveRecordingBackup', 'false')` | Don't use the live recording; blank the ad when every source has it |
 | `localStorage.setItem('twitchAdSolutions_earlyReleaseSkipReload', 'false')` | Always reload the player after a break |
 | `localStorage.setItem('twitchAdSolutions_forcePlatform', 'off')` | Request the stream as `web` again (or `'android'` instead of the default `'ios'`) |
 | `localStorage.setItem('twitchAdSolutions_backupTokensSignedOut', 'false')` | Request the ad-free backup streams signed in instead of signed out (signed out is the default since 1.1.0) |
